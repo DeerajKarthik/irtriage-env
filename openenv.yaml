@@ -1,0 +1,114 @@
+name: irtriage-env
+version: "1.0.0"
+description: >
+  An RL environment simulating SRE incident response triage.
+  The agent receives monitoring alerts, correlates root causes,
+  classifies severity, selects remediation actions, and drafts
+  incident summaries. Models a real task performed daily at
+  every production engineering team globally.
+author: openenv-hackathon
+tags:
+  - openenv
+  - incident-response
+  - sre
+  - production-engineering
+  - real-world
+
+observation_space:
+  type: object
+  description: Current alert stream and incident context
+  fields:
+    alerts:
+      type: array
+      items:
+        type: object
+        fields:
+          alert_id: {type: string}
+          service: {type: string}
+          metric: {type: string}
+          value: {type: number}
+          threshold: {type: number}
+          fired_at: {type: string, format: datetime}
+          severity_raw: {type: string, enum: [warning, critical]}
+    active_alerts_count: {type: integer}
+    elapsed_seconds: {type: integer}
+    step_number: {type: integer}
+    task_id: {type: string}
+    context:
+      type: object
+      fields:
+        recent_deploys: {type: array, items: {type: string}}
+        service_dependencies: {type: object}
+        time_of_day: {type: string}
+
+action_space:
+  type: object
+  fields:
+    correlation_group:
+      type: array
+      description: List of alert_ids the agent believes share one root cause
+      items: {type: string}
+    severity_classification:
+      type: string
+      enum: [P1, P2, P3]
+      description: "P1=service down, P2=degraded, P3=warning"
+    remediation_action:
+      type: string
+      enum:
+        - restart_service
+        - scale_pods
+        - rollback_deploy
+        - page_human
+        - investigate_further
+        - no_action
+    target_service:
+      type: string
+      description: Which service the remediation targets
+    incident_summary:
+      type: string
+      description: One-sentence human-readable incident description (max 200 chars)
+
+tasks:
+  - id: task_easy
+    name: "Single-service outage"
+    difficulty: easy
+    description: >
+      One service (api-gateway) is down. Three alerts fired — all from
+      the same service. Agent must correlate them, classify P1, choose
+      restart_service, and write a clear summary.
+    max_steps: 5
+    expected_score_range: [0.7, 1.0]
+
+  - id: task_medium
+    name: "Multi-service cascade"
+    difficulty: medium
+    description: >
+      A database slowdown is causing cascading failures in three downstream
+      services. Eight alerts across four services. Agent must trace root
+      cause to the DB, classify P1, and choose the correct remediation
+      (investigate_further then rollback_deploy), not just restart the
+      downstream services.
+    max_steps: 8
+    expected_score_range: [0.4, 0.8]
+
+  - id: task_hard
+    name: "Ghost incident (red herring)"
+    difficulty: hard
+    description: >
+      Twelve alerts fire. Ten are from a synthetic load test (expected,
+      non-incident). Two are real — a memory leak in a background worker
+      that will cause an OOM in 20 minutes. Agent must ignore the noise,
+      isolate the real threat, classify P2, choose scale_pods (buys time)
+      then page_human, and not trigger a P1 response to the load test.
+    max_steps: 10
+    expected_score_range: [0.1, 0.6]
+
+reward:
+  type: shaped
+  description: >
+    Partial credit at every step. Correct correlation = +0.3,
+    correct severity = +0.2, correct action = +0.3,
+    good summary = +0.2. Penalties for false P1 escalation (-0.15),
+    no_action on real P1 (-0.4), repeated same action (-0.1).
+  range: [-1.0, 1.0]
+  shaped: true
